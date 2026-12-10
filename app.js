@@ -85,6 +85,8 @@ async function cargar() {
   if (C.dest && C.dest.length) A.destacadas = [...C.dest, ...arr(A.destacadas)];
   if (C.rec && C.rec.length) A.recorridos = [...arr(A.recorridos), ...C.rec];
   const partes = new Set(Object.values(O).flatMap(o => arr(o.partes)));
+  // Si hay catálogo, solo se muestran las obras registradas en él (evita duplicados o pruebas sueltas en Archive).
+  if (C.O && Object.keys(C.O).length) docs = docs.filter(d => d.identifier in O);
   const all = docs.map(d => obraDe(d, O[d.identifier] || {}));
   arr(C.solo).forEach(id => { const o = O[id]; all.push(obraDe({identifier: id, title: o.titulo, creator: String(o.creditos || "").split("\n")[0].replace(/\s*[–-].*$/, ""),
     description: o.sinopsis, date: o.fechaISO, mediatype: "movies", licenseurl: o.licencia}, o)); });
