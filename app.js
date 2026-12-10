@@ -30,6 +30,44 @@ function licencia(url) {
 }
 async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({length: n}, async () => { while (i < items.length) { const k = i++; try { await fn(items[k]); } catch (e) {} } })); }
 
+function csv(text) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i+1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i+1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+function fechaLarga(s) { const m = String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); return m ? `${+m[3]} de ${MESES[+m[2]-1]} de ${m[1]}` : String(s || ""); }
+const ytId = s => { s = String(s || "").trim(); const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/); return m ? m[1] : /^[\w-]{11}$/.test(s) ? s : ""; };
+async function catalogo() {
+  if (!A.catalogo) return {};
+  try {
+    const rows = csv(await (await fetch(A.catalogo, {cache: "no-store"})).text());
+    const h = rows.shift().map(x => x.trim().toLowerCase());
+    const col = re => h.findIndex(x => re.test(x));
+    const c = {id: col(/id internet archive/), tipo: col(/^tipo/), curso: col(/asignatura|curso/), sede: col(/^sede/), sem: col(/semestre/), lugar: col(/lugar/), fecha: col(/fecha/),
+               cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/)};
+    const g = (r, k) => c[k] > -1 ? String(r[c[k]] || "").trim() : "";
+    const O = {}, dest = [], rec = {};
+    rows.forEach(r => {
+      const id = g(r, "id").replace(/^https?:\/\/archive\.org\/details\//, "").replace(/\/.*$/, ""); if (!id) return;
+      const tipo = g(r, "tipo");
+      O[id] = {curso: g(r, "curso"), sede: g(r, "sede"), semestre: g(r, "sem"), lugar: g(r, "lugar"), fecha: fechaLarga(g(r, "fecha")),
+               creditos: g(r, "cred"), youtube: ytId(g(r, "yt")), instagram: g(r, "ig"),
+               tipo: /p[oó]dcast|sonora/i.test(tipo) ? "Pódcast" : /video/i.test(tipo) ? "Video" : /fotograf/i.test(tipo) ? "Fotografía" : ""};
+      if (/^s[ií]/i.test(g(r, "dest"))) dest.push(id);
+      const rr = g(r, "rec"); if (rr) (rec[rr] = rec[rr] || []).push(id);
+    });
+    return {O, dest, rec: Object.entries(rec).map(([titulo, obras]) => ({titulo, obras}))};
+  } catch (e) { return {}; }
+}
+
 async function cargar() {
   try { A = await (await fetch("ajustes.json", {cache: "no-store"})).json(); } catch (e) { A = {}; }
   if (A.formularioObras) $("lnkForm").href = A.formularioObras;
@@ -40,7 +78,11 @@ async function cargar() {
   let docs;
   try { docs = (await (await fetch(url)).json()).response.docs; }
   catch (e) { estado("No pudimos conectar con Internet Archive. Intenta de nuevo en unos minutos."); return; }
-  const O = A.obras || {};
+  const C = await catalogo();
+  const O = {...(A.obras || {})};
+  Object.entries(C.O || {}).forEach(([id, o]) => { O[id] = {...(O[id] || {}), ...Object.fromEntries(Object.entries(o).filter(([, v]) => v))}; });
+  if (C.dest && C.dest.length) A.destacadas = [...C.dest, ...arr(A.destacadas)];
+  if (C.rec && C.rec.length) A.recorridos = [...arr(A.recorridos), ...C.rec];
   const partes = new Set(Object.values(O).flatMap(o => arr(o.partes)));
   const all = docs.map(d => obraDe(d, O[d.identifier] || {}));
   const byId = Object.fromEntries(all.map(w => [w.id, w]));
@@ -50,13 +92,13 @@ async function cargar() {
   iniciar();
 }
 function obraDe(d, o) {
-  const tipo = o.tipo || ({image: "Fotografía", audio: "Audio", movies: "Video"}[d.mediatype]) || "Otro";
+  const tipo = o.tipo || ({image: "Fotografía", audio: "Pódcast", movies: "Video"}[d.mediatype]) || "Otro";
   const year = String(d.date || d.publicdate || "").slice(0, 4);
   return {
     id: d.identifier, title: txt(d.title) || d.identifier, author: arr(d.creator).map(txt).join(", "), desc: txt(arr(d.description).join(" ")),
     type: tipo, course: o.curso || "", sede: o.sede || "", sem: o.semestre || year, role: o.rol || "", place: o.lugar || "",
     date: o.fecha || "", lic: licencia(d.licenseurl), tags: arr(d.subject).flatMap(s => String(s).split(/[;,]/)).map(s => s.trim()).filter(s => s && s.toLowerCase() !== String(A.etiqueta).toLowerCase()),
-    yt: o.youtube || "", ig: o.instagram || "", hue: [...d.identifier].reduce((a, c) => a + c.charCodeAt(0), 0) % 5,
+    yt: ytId(o.youtube), ig: o.instagram || "", cred: o.creditos || "", hue: [...d.identifier].reduce((a, c) => a + c.charCodeAt(0), 0) % 5,
     ia: "https://archive.org/details/" + d.identifier, photos: [], audio: "", video: "", dur: ""
   };
 }
@@ -91,7 +133,7 @@ function thumb(w, big) {
   if (w.type === "Video") return img(tile(w.id), w.title);
   return art(w);
 }
-const ratio = w => w.photos.length ? "" : w.type === "Video" || w.yt ? "aspect-ratio:16/9" : w.type === "Audio" ? "aspect-ratio:1/1" : "aspect-ratio:4/5";
+const ratio = w => w.photos.length ? "" : w.type === "Video" || w.yt ? "aspect-ratio:16/9" : w.type === "Pódcast" || w.type === "Audio" ? "aspect-ratio:1/1" : "aspect-ratio:4/5";
 const sounds = w => !!w.audio;
 const card = w => `<a class="card" href="#obra-${esc(w.id)}" data-id="${esc(w.id)}"><div class="th" style="${ratio(w)}">${thumb(w)}<span class="tag">${esc(w.type)}</span>${sounds(w) ? '<span class="hint">♪ Adelanto</span>' : ""}</div><h3>${esc(w.title)}</h3><p>${esc(w.author)}${w.sem ? " · " + esc(w.sem) : ""}</p></a>`;
 
@@ -214,7 +256,7 @@ function obra(id) {
   $("info").innerHTML = `<div>${w.role ? `<p class="by">${esc(w.author)} <span class="mute">· ${esc(w.role)}</span></p>` : `<p class="by">${esc(w.author)}</p>`}<p style="margin:0 0 18px;font-size:17px">${esc(w.desc)}</p>
    ${w.parts.length ? `<h2 style="font-size:24px;margin:20px 0 4px">Piezas del proyecto</h2><div class="parts" id="parts">${w.parts.map((p, i) => `<button type="button" class="part" data-k="${i}"><span class="pt">${thumb(p)}</span><span><b>${esc(p.title)}</b><small>${esc(p.type)}${p.dur ? " · " + p.dur : ""}</small></span></button>`).join("")}</div>` : ""}
    <div class="tags">${w.tags.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>
-   <div><dl class="meta"><dt>Tipo</dt><dd>${esc(w.type)}${w.dur ? " · " + w.dur : w.photos.length > 1 ? " · " + w.photos.length + " fotografías" : w.parts.length ? " · " + w.parts.length + " piezas" : ""}</dd>${w.course ? `<dt>Curso</dt><dd>${esc(w.course)}</dd>` : ""}${w.sede ? `<dt>Sede</dt><dd>${esc(w.sede)}</dd>` : ""}${w.sem ? `<dt>Semestre</dt><dd>${esc(w.sem)}</dd>` : ""}${w.place ? `<dt>Lugar</dt><dd>${esc(w.place)}</dd>` : ""}${w.date ? `<dt>Fecha</dt><dd>${esc(w.date)}</dd>` : ""}</dl>
+   <div><dl class="meta">${w.cred ? `<dt>Créditos</dt><dd>${w.cred.split(/\n/).map(esc).join("<br>")}</dd>` : ""}<dt>Tipo</dt><dd>${esc(w.type)}${w.dur ? " · " + w.dur : w.photos.length > 1 ? " · " + w.photos.length + " fotografías" : w.parts.length ? " · " + w.parts.length + " piezas" : ""}</dd>${w.course ? `<dt>Curso</dt><dd>${esc(w.course)}</dd>` : ""}${w.sede ? `<dt>Sede</dt><dd>${esc(w.sede)}</dd>` : ""}${w.sem ? `<dt>Semestre</dt><dd>${esc(w.sem)}</dd>` : ""}${w.place ? `<dt>Lugar</dt><dd>${esc(w.place)}</dd>` : ""}${w.date ? `<dt>Fecha</dt><dd>${esc(w.date)}</dd>` : ""}</dl>
    <div class="lic"><b>${esc(L[0])}</b><p>${esc(L[1])}</p></div>
    <a class="btn main" href="${esc(w.ig || A.instagram || "https://www.instagram.com/")}" target="_blank" rel="noopener">Conversemos sobre esta obra en Instagram</a>
    <div class="share"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(msg + " " + url)}" target="_blank" rel="noopener">Compartir en WhatsApp</a><a class="btn" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener">Compartir en Facebook</a><button class="btn" type="button" id="copy">Copiar enlace</button></div>

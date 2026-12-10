@@ -8,6 +8,8 @@ Aula Narrativa es una iniciativa pedagógica independiente: no es un canal ofici
 
 ## Cómo funciona
 
+**Panel de control: la pestaña "Catálogo"** de la hoja de respuestas del formulario de obras. Cada obra es una fila; ahí se pegan el ID de Internet Archive, el enlace de YouTube, el de Instagram, si es destacada y a qué recorrido pertenece. El sitio lee esa pestaña publicada como CSV (`catalogo` en `ajustes.json`). Lo que se escribe en la hoja aparece en el sitio, sin tocar código.
+
 - Las obras **se leen solas desde Internet Archive**: el sitio muestra todo lo que la cuenta `aula.narrativa.co@gmail.com` haya subido con la etiqueta (Subject) `aulanarrativa`. Título, autores, descripción, fecha, licencia y archivos salen de ahí.
 - `ajustes.json` guarda lo que Internet Archive no tiene: curso, sede, semestre, video de YouTube, enlace de Instagram, obras destacadas y recorridos.
 
