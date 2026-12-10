@@ -1,0 +1,251 @@
+/* Aula Narrativa · vitrina
+   Las obras se leen en vivo desde Internet Archive (cuenta del proyecto + etiqueta).
+   Los datos que Archive no guarda (curso, sede, semestre, YouTube, Instagram, recorridos) vienen de ajustes.json. */
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const txt = h => { const d = new DOMParser().parseFromString(String(h ?? ""), "text/html"); return (d.body.textContent || "").trim(); };
+const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
+const INK = ["#0a7c84","#7a4e2e","#3b4a6b","#8a2f3c","#3d5a3a"];
+const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const SITE = "https://aula-narrativa.github.io/";
+let A = {}, W = [], soundOn = false;
+
+/* ---------- utilidades de Archive ---------- */
+const dl = (id, name) => `https://archive.org/download/${encodeURIComponent(id)}/${name.split("/").map(encodeURIComponent).join("/")}`;
+const iiif = (id, name, w) => `https://iiif.archive.org/iiif/3/${encodeURIComponent(id + "/" + name)}/full/${w},/0/default.jpg`;
+const tile = id => `https://archive.org/services/img/${encodeURIComponent(id)}`;
+function licencia(url) {
+  const u = String(url || "").toLowerCase();
+  const v = (u.match(/\/(\d\.\d)\/?/) || [])[1] || "4.0";
+  if (u.includes("by-nc-nd")) return ["CC BY-NC-ND " + v, "Puedes compartir esta obra dando crédito a sus autores, sin uso comercial y sin modificarla.", url];
+  if (u.includes("by-nc-sa")) return ["CC BY-NC-SA " + v, "Puedes compartirla y adaptarla dando crédito, sin uso comercial, y debes publicar lo que hagas con esta misma licencia.", url];
+  if (u.includes("by-nc")) return ["CC BY-NC " + v, "Puedes compartirla y adaptarla dando crédito, sin uso comercial.", url];
+  if (u.includes("by-sa")) return ["CC BY-SA " + v, "Puedes compartirla y adaptarla dando crédito, con esta misma licencia.", url];
+  if (u.includes("by-nd")) return ["CC BY-ND " + v, "Puedes compartirla dando crédito, sin modificarla.", url];
+  if (u.includes("/by/")) return ["CC BY " + v, "Puedes compartirla y adaptarla dando crédito a sus autores.", url];
+  if (u.includes("publicdomain") || u.includes("zero")) return ["Dominio público", "Puedes usarla libremente.", url];
+  return ["Licencia de los autores", "Consulta las condiciones de uso en Internet Archive.", url];
+}
+async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({length: n}, async () => { while (i < items.length) { const k = i++; try { await fn(items[k]); } catch (e) {} } })); }
+
+async function cargar() {
+  try { A = await (await fetch("ajustes.json", {cache: "no-store"})).json(); } catch (e) { A = {}; }
+  if (A.formularioObras) $("lnkForm").href = A.formularioObras;
+  if (A.autorizacion) $("lnkAut").href = A.autorizacion;
+  const q = `uploader:(${A.cuentaArchive}) AND subject:(${A.etiqueta})`;
+  const fl = ["identifier","title","creator","description","date","mediatype","licenseurl","subject","publicdate"].map(f => "fl[]=" + f).join("&");
+  const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&${fl}&sort[]=publicdate+desc&rows=500&output=json`;
+  let docs;
+  try { docs = (await (await fetch(url)).json()).response.docs; }
+  catch (e) { estado("No pudimos conectar con Internet Archive. Intenta de nuevo en unos minutos."); return; }
+  const O = A.obras || {};
+  const partes = new Set(Object.values(O).flatMap(o => arr(o.partes)));
+  const all = docs.map(d => obraDe(d, O[d.identifier] || {}));
+  const byId = Object.fromEntries(all.map(w => [w.id, w]));
+  all.forEach(w => { w.parts = arr((O[w.id] || {}).partes).map(p => byId[p]).filter(Boolean); });
+  W = all.filter(w => !partes.has(w.id));
+  await pool(all, 6, meta);
+  iniciar();
+}
+function obraDe(d, o) {
+  const tipo = o.tipo || ({image: "Fotografía", audio: "Audio", movies: "Video"}[d.mediatype]) || "Otro";
+  const year = String(d.date || d.publicdate || "").slice(0, 4);
+  return {
+    id: d.identifier, title: txt(d.title) || d.identifier, author: arr(d.creator).map(txt).join(", "), desc: txt(arr(d.description).join(" ")),
+    type: tipo, course: o.curso || "", sede: o.sede || "", sem: o.semestre || year, role: o.rol || "", place: o.lugar || "",
+    date: o.fecha || "", lic: licencia(d.licenseurl), tags: arr(d.subject).flatMap(s => String(s).split(/[;,]/)).map(s => s.trim()).filter(s => s && s.toLowerCase() !== String(A.etiqueta).toLowerCase()),
+    yt: o.youtube || "", ig: o.instagram || "", hue: [...d.identifier].reduce((a, c) => a + c.charCodeAt(0), 0) % 5,
+    ia: "https://archive.org/details/" + d.identifier, photos: [], audio: "", video: "", dur: ""
+  };
+}
+async function meta(w) {
+  const m = await (await fetch("https://archive.org/metadata/" + encodeURIComponent(w.id))).json();
+  const fs = (m.files || []).filter(f => !/^__ia_|_thumb\.|\.torrent$|_meta\.|_files\./.test(f.name));
+  const orig = fs.filter(f => f.source === "original");
+  w.photos = orig.filter(f => /\.(jpe?g|png|webp)$/i.test(f.name)).map(f => f.name).sort((a, b) => a.localeCompare(b, "es", {numeric: true}));
+  const mp3 = fs.find(f => /mp3/i.test(f.format || "") && f.source !== "original") || fs.find(f => /\.mp3$/i.test(f.name)) || orig.find(f => /\.(wav|m4a|ogg|flac)$/i.test(f.name));
+  if (mp3) { w.audio = dl(w.id, mp3.name); if (mp3.length) w.dur = fmt(+mp3.length); }
+  const mp4 = fs.find(f => /\.HD\.mp4$/i.test(f.name)) || fs.find(f => /\.mp4$/i.test(f.name));
+  if (mp4) { w.video = dl(w.id, mp4.name); if (mp4.length && !w.dur) w.dur = fmt(+mp4.length); }
+  if (w.type === "Fotografía" && !w.photos.length) w.photos = fs.filter(f => /\.(jpe?g|png)$/i.test(f.name)).map(f => f.name);
+}
+const fmt = t => isFinite(t) ? Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0") : "";
+function estado(msg) { ["recent", "all"].forEach(i => $(i).innerHTML = `<div class="empty">${esc(msg)}</div>`); $("heroNow").textContent = ""; }
+
+/* ---------- imágenes ---------- */
+let seed = 1; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+function art(w, ar) {
+  seed = [...String(w.id)].reduce((a, c) => a + c.charCodeAt(0), 7); const c = INK[w.hue % 5], [X, Y] = ar || [100, 100]; let s = "";
+  if (w.type === "Video") { s = `<circle cx="${X*.68}" cy="${Y*.32}" r="${Y*.14}" fill="${c}"/>`; for (let i = 0; i < 6; i++) { const y = Y*.5 + i*Y*.09; s += `<path d="M-20 ${y} Q${X*.25} ${y-6-rnd()*8} ${X*.5} ${y} T${X+20} ${y} V${Y+5} H-20Z" fill="${c}" opacity="${.16+i*.13}"/>`; } }
+  else { const n = 34; for (let i = 0; i < n; i++) { const h = (8 + rnd()*62*Math.sin((i+.5)/n*Math.PI)) * Y/100; s += `<rect class="bar" style="animation-delay:${-rnd()}s" x="${(10+i*80/n)*X/100}" y="${Y/2-h/2}" width="${80/n*.55*X/100}" height="${h}" rx="1" fill="${c}"/>`; } }
+  return `<svg viewBox="0 0 ${X} ${Y}" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="${X}" height="${Y}" fill="color-mix(in srgb,${c} 12%,#fff)"/>${s}</svg>`;
+}
+const img = (src, alt, fb) => `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" ${fb ? `onerror="this.onerror=null;this.src='${esc(fb)}'"` : ""}>`;
+function thumb(w, big) {
+  const W2 = big ? 1600 : 700;
+  if (w.photos.length) return img(iiif(w.id, w.photos[0], W2), w.title, dl(w.id, w.photos[0]));
+  if (w.type === "Transmedia" && w.parts.length) return thumb(w.parts[0], big);
+  if (w.yt) return img(`https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/${big ? "maxresdefault" : "hqdefault"}.jpg`, w.title, tile(w.id));
+  if (w.type === "Video") return img(tile(w.id), w.title);
+  return art(w);
+}
+const ratio = w => w.photos.length ? "" : w.type === "Video" || w.yt ? "aspect-ratio:16/9" : w.type === "Audio" ? "aspect-ratio:1/1" : "aspect-ratio:4/5";
+const sounds = w => !!w.audio;
+const card = w => `<a class="card" href="#obra-${esc(w.id)}" data-id="${esc(w.id)}"><div class="th" style="${ratio(w)}">${thumb(w)}<span class="tag">${esc(w.type)}</span>${sounds(w) ? '<span class="hint">♪ Adelanto</span>' : ""}</div><h3>${esc(w.title)}</h3><p>${esc(w.author)}${w.sem ? " · " + esc(w.sem) : ""}</p></a>`;
+
+/* ---------- sonido ---------- */
+const aud = new Audio(); aud.preload = "none";
+const prev = new Audio(); prev.preload = "none"; let prevT = 0;
+function setSound(v) { soundOn = !!v; $("snd").setAttribute("aria-pressed", soundOn); $("sndT").textContent = soundOn ? "Sonido activado" : "Sonido apagado"; $("snd").setAttribute("aria-label", $("sndT").textContent); try { localStorage.setItem("an-snd", soundOn ? "1" : "0"); } catch (e) {} if (!soundOn) stopPrev(); }
+function stopPrev() { clearTimeout(prevT); prev.pause(); }
+document.addEventListener("pointerover", e => {
+  const c = e.target.closest(".card"); if (!c || c.classList.contains("live")) return;
+  document.querySelectorAll(".card.live").forEach(x => x.classList.remove("live")); c.classList.add("live");
+  const w = W.find(x => x.id === c.dataset.id); stopPrev();
+  if (soundOn && w && w.audio && aud.paused) { prev.src = w.audio; prev.volume = .35; prev.currentTime = 0; prev.play().catch(() => {}); prevT = setTimeout(stopPrev, 7000); }
+});
+document.addEventListener("pointerout", e => { const c = e.target.closest(".card"); if (c && !c.contains(e.relatedTarget)) { c.classList.remove("live"); stopPrev(); } });
+
+/* ---------- reproductor continuo ---------- */
+let P = null;
+function play(w, owner) {
+  stopPrev();
+  if (P && P.w === w) { aud.paused ? aud.play() : aud.pause(); return; }
+  P = {w, owner}; aud.src = w.audio; aud.play().catch(() => {});
+  $("mTitle").textContent = w.title; $("mTitle").href = "#obra-" + (owner || w).id;
+  $("mSub").textContent = (owner ? owner.title + " · " : "") + (w.author || (owner && owner.author) || "");
+  $("mini").classList.add("on"); document.body.classList.add("playing");
+}
+aud.addEventListener("timeupdate", () => { if (!P) return; $("mBar").style.width = (aud.duration ? aud.currentTime / aud.duration * 100 : 0) + "%"; $("mTime").textContent = fmt(aud.currentTime); });
+["play", "pause", "ended"].forEach(ev => aud.addEventListener(ev, sync));
+function sync() { const on = P && !aud.paused; $("mPlay").textContent = on ? "❚❚" : "▶"; $("mPlay").setAttribute("aria-label", on ? "Pausar" : "Reproducir"); const b = $("bigPlay"); if (b) b.textContent = P && b.dataset.id === P.w.id && on ? "❚❚" : "▶"; }
+$("mPlay").onclick = () => { if (P) aud.paused ? aud.play() : aud.pause(); };
+$("mX").onclick = () => { aud.pause(); P = null; $("mini").classList.remove("on"); document.body.classList.remove("playing"); sync(); };
+
+/* ---------- inicio ---------- */
+function iniciar() {
+  const dest = arr(A.destacadas).map(id => W.find(w => w.id === id)).filter(Boolean);
+  const SL = (dest.length ? dest : W.filter(w => w.photos.length || w.yt).slice(0, 5));
+  if (!W.length) { estado("Muy pronto, las primeras obras de Aula Narrativa."); $("hero").classList.add("solo"); }
+  if (SL.length) {
+    $("hero").insertAdjacentHTML("afterbegin", SL.map((w, i) => `<div class="sl${i ? "" : " on"}">${thumb(w, true)}</div>`).join(""));
+    let hi = 0; const set = () => { const w = SL[hi]; $("heroNow").textContent = `Ahora: ${w.title} · ${w.author}`; $("heroGo").href = "#obra-" + w.id; $("heroGo").textContent = "Entrar a la obra"; }; set();
+    if (!reduce && SL.length > 1) setInterval(() => { if (!$("v-inicio").classList.contains("on")) return; const sl = $("hero").querySelectorAll(".sl"); sl[hi].classList.remove("on"); hi = (hi + 1) % SL.length; sl[hi].classList.add("on"); set(); }, 6000);
+  }
+  if (W.length) $("recent").innerHTML = W.slice(0, 8).map(card).join("");
+  const R = arr(A.recorridos).map(r => ({...r, w: arr(r.obras).map(id => W.find(w => w.id === id)).filter(Boolean)})).filter(r => r.w.length);
+  if (R.length) $("routes").innerHTML = R.map(r => `<a class="route" href="#obra-${esc(r.w[0].id)}"><div class="mini">${r.w.slice(0, 4).map(w => thumb(w)).join("")}</div><div><h3>${esc(r.titulo)}</h3><p>${esc(r.descripcion || "")}</p></div></a>`).join("");
+  else $("routes").closest(".band").hidden = true;
+  filtros(); route();
+}
+
+/* ---------- explorar ---------- */
+let fT = "Todas";
+function filtros() {
+  const types = ["Todas", ...new Set(W.map(w => w.type))];
+  $("fType").innerHTML = types.map(t => `<button class="chip" type="button" aria-pressed="${t === fT}" data-t="${esc(t)}">${esc(t)}</button>`).join("");
+  const opt = (lab, a) => `<option value="">${lab}</option>` + [...new Set(a.filter(Boolean))].sort().map(v => `<option>${esc(v)}</option>`).join("");
+  $("fCourse").innerHTML = opt("Todos los cursos", W.map(w => w.course)); $("fSem").innerHTML = opt("Todos los semestres", W.map(w => w.sem));
+  list();
+}
+function list() {
+  const q = $("q").value.trim().toLowerCase(), c = $("fCourse").value, s = $("fSem").value;
+  const r = W.filter(w => (fT === "Todas" || w.type === fT) && (!c || w.course === c) && (!s || w.sem === s) && (!q || [w.title, w.author, w.desc, w.place, ...w.tags].join(" ").toLowerCase().includes(q)));
+  $("count").textContent = r.length === 1 ? "1 obra" : r.length + " obras";
+  $("all").innerHTML = r.length ? r.map(card).join("") : `<div class="empty">${W.length ? "Ninguna obra coincide con estos filtros." : "Muy pronto, las primeras obras de Aula Narrativa."}</div>`;
+}
+$("fType").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; fT = b.dataset.t; $("fType").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); list(); });
+["q", "fCourse", "fSem"].forEach(i => $(i).addEventListener("input", list));
+$("reset").onclick = () => { $("q").value = ""; $("fCourse").value = ""; $("fSem").value = ""; fT = "Todas"; $("fType").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.t === "Todas")); list(); };
+
+/* ---------- sala ---------- */
+let si = 0, raf = 0, idleT = 0;
+const stg = $("stage");
+function avg(src) { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => { try { const c = document.createElement("canvas"); c.width = c.height = 8; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0; for (let k = 0; k < d.length; k += 4) { r += d[k]; g += d[k+1]; b += d[k+2]; } stg.style.setProperty("--tint", `rgb(${r/64|0},${g/64|0},${b/64|0})`); } catch (e) {} }; i.src = src; }
+function sala(w, owner) {
+  cancelAnimationFrame(raf); stg.style.setProperty("--tint", INK[w.hue % 5]);
+  let h = `<a class="back ui" href="#explorar">← Explorar</a>`;
+  if (w.photos.length) {
+    h += w.photos.map((p, i) => `<div class="slide${i ? "" : " on"}">${img(iiif(w.id, p, 1800), `${w.title}, foto ${i+1} de ${w.photos.length}`, dl(w.id, p))}</div>`).join("") +
+      (w.photos.length > 1 ? `<span class="cnt ui" id="cnt">1 / ${w.photos.length}</span><button class="sb nav2 l ui" id="pv" type="button" aria-label="Foto anterior">‹</button><button class="sb nav2 r ui" id="nx" type="button" aria-label="Foto siguiente">›</button>` : "");
+    avg(iiif(w.id, w.photos[0], 64));
+  } else if (w.audio && w.type !== "Video") {
+    h += `<div class="acol"><div class="art" style="--ar:1/1;width:min(34vh,320px)">${art(w)}</div><canvas class="viz" id="viz"></canvas><button class="sb big" id="bigPlay" data-id="${esc(w.id)}" type="button" aria-label="Reproducir">▶</button></div>`;
+  } else if (w.yt || w.video) {
+    h += `<div class="center"><div class="art vid" id="vbox">${w.yt ? img(`https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/maxresdefault.jpg`, w.title, `https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/hqdefault.jpg`) : img(tile(w.id), w.title)}<button class="sb big pl" id="vplay" type="button" aria-label="Reproducir">▶</button></div></div>`;
+  } else h += `<div class="center"><div class="art" style="--ar:4/5;width:min(52vh,420px)">${thumb(w)}</div></div>`;
+  h += `<div class="ov ui"><div><h1>${esc(w.title)}</h1><p>${owner ? esc(owner.title) + " · " : ""}${esc(w.author || (owner && owner.author))} · ${esc(w.type)}${w.dur ? " · " + w.dur : w.photos.length > 1 ? " · " + w.photos.length + " fotografías" : ""}</p></div><div class="sbtns"><button class="sb" id="fs" type="button" aria-label="Pantalla completa">⛶</button></div></div>`;
+  stg.innerHTML = h; si = 0; stg.go = null;
+  if (w.photos.length > 1) {
+    const go = d => { const s = stg.querySelectorAll(".slide"); s[si].classList.remove("on"); si = (si + d + s.length) % s.length; s[si].classList.add("on"); $("cnt").textContent = `${si+1} / ${s.length}`; $("thumbs").querySelectorAll("button").forEach((b, k) => b.setAttribute("aria-pressed", k === si)); };
+    $("pv").onclick = () => go(-1); $("nx").onclick = () => go(1); stg.go = go;
+    let x0 = null; stg.ontouchstart = e => x0 = e.touches[0].clientX; stg.ontouchend = e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); x0 = null; };
+  }
+  if ($("bigPlay")) { $("bigPlay").onclick = () => play(w, owner); sync(); viz(w); }
+  if ($("vplay")) $("vplay").onclick = () => {
+    if (P) aud.pause();
+    $("vbox").innerHTML = w.yt ? `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(w.yt)}?autoplay=1&rel=0" title="${esc(w.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>` : `<video src="${esc(w.video)}" controls autoplay playsinline></video>`;
+  };
+  $("fs").onclick = () => { const p = document.fullscreenElement ? document.exitFullscreen() : stg.requestFullscreen && stg.requestFullscreen(); if (p && p.catch) p.catch(() => {}); };
+}
+function viz(w) {
+  const c = $("viz"); if (!c) return; const x = c.getContext("2d"); seed = 11; const base = Array.from({length: 64}, (_, i) => .15 + rnd() * .7 * Math.abs(Math.sin(i / 7)));
+  const f = t => { const W2 = c.clientWidth, H = c.clientHeight; if (c.width !== W2) { c.width = W2; c.height = H; } x.clearRect(0, 0, W2, H);
+    const live = P && P.w === w && !aud.paused, pr = P && P.w === w && aud.duration ? aud.currentTime / aud.duration : 0, n = 64, bw = W2 / n;
+    for (let i = 0; i < n; i++) { const v = live ? base[i] * (.55 + .45 * Math.abs(Math.sin(t / 180 + i * 1.7))) : base[i] * .4; const hh = Math.max(2, v * H);
+      x.fillStyle = i / n < pr ? "#4cc2c7" : "rgba(255,255,255,.25)"; x.fillRect(i * bw + bw * .2, (H - hh) / 2, bw * .6, hh); }
+    raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f);
+}
+function obra(id) {
+  const w = W.find(x => x.id === id) || W.flatMap(x => x.parts).find(x => x.id === id); if (!w) { location.hash = "#explorar"; return; }
+  const th = $("thumbs"); th.hidden = !(w.photos.length > 1 || w.parts.length);
+  if (w.parts.length) {
+    const show = k => { sala(w.parts[k], w); th.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", i === k)); };
+    th.innerHTML = w.parts.map(p => `<button type="button" aria-label="${esc(p.title)}">${thumb(p)}</button>`).join("");
+    th.onclick = e => { const b = e.target.closest("button"); if (b) show([...th.children].indexOf(b)); }; show(0);
+  } else {
+    th.innerHTML = w.photos.length > 1 ? w.photos.map((p, i) => `<button type="button" aria-pressed="${!i}" aria-label="Foto ${i+1}">${img(iiif(w.id, p, 160), "", dl(w.id, p))}</button>`).join("") : "";
+    th.onclick = e => { const b = e.target.closest("button"); if (b && stg.go) stg.go([...th.children].indexOf(b) - si); };
+    sala(w);
+  }
+  const L = w.lic, url = SITE + "#obra-" + w.id, msg = `${w.title} – ${w.author}${w.course ? ", " + w.course : ""}${w.sem ? " " + w.sem : ""}. ${L[0]}`;
+  $("info").innerHTML = `<div>${w.role ? `<p class="by">${esc(w.author)} <span class="mute">· ${esc(w.role)}</span></p>` : `<p class="by">${esc(w.author)}</p>`}<p style="margin:0 0 18px;font-size:17px">${esc(w.desc)}</p>
+   ${w.parts.length ? `<h2 style="font-size:24px;margin:20px 0 4px">Piezas del proyecto</h2><div class="parts" id="parts">${w.parts.map((p, i) => `<button type="button" class="part" data-k="${i}"><span class="pt">${thumb(p)}</span><span><b>${esc(p.title)}</b><small>${esc(p.type)}${p.dur ? " · " + p.dur : ""}</small></span></button>`).join("")}</div>` : ""}
+   <div class="tags">${w.tags.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>
+   <div><dl class="meta"><dt>Tipo</dt><dd>${esc(w.type)}${w.dur ? " · " + w.dur : w.photos.length > 1 ? " · " + w.photos.length + " fotografías" : w.parts.length ? " · " + w.parts.length + " piezas" : ""}</dd>${w.course ? `<dt>Curso</dt><dd>${esc(w.course)}</dd>` : ""}${w.sede ? `<dt>Sede</dt><dd>${esc(w.sede)}</dd>` : ""}${w.sem ? `<dt>Semestre</dt><dd>${esc(w.sem)}</dd>` : ""}${w.place ? `<dt>Lugar</dt><dd>${esc(w.place)}</dd>` : ""}${w.date ? `<dt>Fecha</dt><dd>${esc(w.date)}</dd>` : ""}</dl>
+   <div class="lic"><b>${esc(L[0])}</b><p>${esc(L[1])}</p></div>
+   <a class="btn main" href="${esc(w.ig || A.instagram || "https://www.instagram.com/")}" target="_blank" rel="noopener">Conversemos sobre esta obra en Instagram</a>
+   <div class="share"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(msg + " " + url)}" target="_blank" rel="noopener">Compartir en WhatsApp</a><a class="btn" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener">Compartir en Facebook</a><button class="btn" type="button" id="copy">Copiar enlace</button></div>
+   <p class="mute" style="font-size:14px;margin:0 0 14px" id="cmsg">Al compartir, el mensaje incluye título, autor, curso y licencia.</p>
+   <a class="btn" href="${esc(w.ia)}" target="_blank" rel="noopener">Ver original en Internet Archive</a></div>`;
+  if ($("parts")) $("parts").onclick = e => { const b = e.target.closest("button"); if (b) { th.children[+b.dataset.k].click(); scrollTo({top: 0, behavior: "smooth"}); } };
+  $("copy").onclick = async () => { try { await navigator.clipboard.writeText(msg + " " + url); $("cmsg").textContent = "Enlace copiado con sus créditos."; } catch (x) { $("cmsg").textContent = url; } };
+  $("rel").innerHTML = W.filter(x => x !== w && (x.course === w.course || x.type === w.type)).concat(W.filter(x => x !== w)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 4).map(card).join("");
+}
+const wake = () => { stg.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => stg.classList.add("idle"), 2600); };
+["pointermove", "pointerdown", "keydown"].forEach(ev => addEventListener(ev, () => { if ($("v-obra").classList.contains("on")) wake(); }));
+document.addEventListener("keydown", e => { if (!$("v-obra").classList.contains("on")) return; if (stg.go && e.key === "ArrowRight") stg.go(1); if (stg.go && e.key === "ArrowLeft") stg.go(-1); });
+
+/* ---------- invitación al sonido ---------- */
+let pref = null; try { pref = localStorage.getItem("an-snd"); } catch (e) {}
+if (pref === "1") setSound(true); else if (pref === null) setTimeout(() => $("ask").classList.add("on"), 1500);
+$("askY").onclick = () => { setSound(true); $("ask").classList.remove("on"); };
+$("askN").onclick = () => { setSound(false); $("ask").classList.remove("on"); };
+$("snd").onclick = () => setSound(!soundOn);
+
+/* ---------- rutas ---------- */
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1)) || "inicio"; let v = h.startsWith("obra-") ? "obra" : h;
+  if (!["inicio", "explorar", "envia", "acerca", "obra"].includes(v)) v = "inicio";
+  const apply = () => { cancelAnimationFrame(raf); if (v === "obra") { obra(h.slice(5)); wake(); }
+    document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
+    document.querySelectorAll(".nav a").forEach(a => a.dataset.v === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); scrollTo(0, 0); };
+  stopPrev(); if (v === "obra" && !W.length) { apply(); return; }
+  if (document.startViewTransition && !reduce) document.startViewTransition(apply); else apply();
+}
+addEventListener("hashchange", route);
+document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + ((location.hash.slice(1) || "inicio").startsWith("obra-") ? "inicio" : (location.hash.slice(1) || "inicio"))));
+cargar();
+})();

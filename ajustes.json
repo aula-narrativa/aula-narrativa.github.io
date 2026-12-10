@@ -1,0 +1,15 @@
+{
+  "_ayuda": "Ajustes de Aula Narrativa. Las obras se leen solas de Internet Archive (cuenta del proyecto, etiqueta aulanarrativa). Aquí solo se agregan datos que Internet Archive no guarda. Cada obra se identifica por su identificador de Internet Archive (lo que va después de archive.org/details/).",
+
+  "cuentaArchive": "aula.narrativa.co@gmail.com",
+  "etiqueta": "aulanarrativa",
+  "instagram": "https://www.instagram.com/aula.narrativa/",
+  "formularioObras": "https://docs.google.com/forms/d/e/1FAIpQLSee_v5FSJdoDd1eWJcC-sx45xR0w5YPaL5itJRM27J3R0ouAw/viewform",
+  "autorizacion": "https://script.google.com/macros/s/AKfycbxcfnGn1ubOGRKhmrEKlZwNjtXjC-R6xSyXzqmpsZ7xrsd8TzOQ-lEc2nC8ETuz28QG7w/exec",
+
+  "destacadas": [],
+
+  "recorridos": [],
+
+  "obras": {}
+}
