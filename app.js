@@ -73,8 +73,6 @@ async function catalogo() {
 
 async function cargar() {
   try { A = await (await fetch("ajustes.json", {cache: "no-store"})).json(); } catch (e) { A = {}; }
-  if (A.formularioObras) $("lnkForm").href = A.formularioObras;
-  if (A.autorizacion) $("lnkAut").href = A.autorizacion;
   const q = `uploader:(${A.cuentaArchive}) AND subject:(${A.etiqueta})`;
   const fl = ["identifier","title","creator","description","date","mediatype","licenseurl","subject","publicdate"].map(f => "fl[]=" + f).join("&");
   const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&${fl}&sort[]=publicdate+desc&rows=500&output=json`;
@@ -286,7 +284,7 @@ $("snd").onclick = () => setSound(!soundOn);
 /* ---------- rutas ---------- */
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || "inicio"; let v = h.startsWith("obra-") ? "obra" : h;
-  if (!["inicio", "explorar", "envia", "acerca", "obra"].includes(v)) v = "inicio";
+  if (!["inicio", "explorar", "acerca", "obra"].includes(v)) v = "inicio";
   const apply = () => { cancelAnimationFrame(raf); if (v === "obra") { obra(h.slice(5)); wake(); }
     document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
     document.querySelectorAll(".nav a").forEach(a => a.dataset.v === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); scrollTo(0, 0); };
