@@ -51,20 +51,23 @@ async function catalogo() {
     const rows = csv(await (await fetch(A.catalogo, {cache: "no-store"})).text());
     const h = rows.shift().map(x => x.trim().toLowerCase());
     const col = re => h.findIndex(x => re.test(x));
-    const c = {id: col(/id internet archive/), tipo: col(/^tipo/), curso: col(/asignatura|curso/), sede: col(/^sede/), sem: col(/semestre/), lugar: col(/lugar/), fecha: col(/fecha/),
+    const c = {id: col(/id internet archive/), titulo: col(/^t[ií]tulo/), sin: col(/sinopsis/), lic: col(/licencia/), tipo: col(/^tipo/), curso: col(/asignatura|curso/), sede: col(/^sede/), sem: col(/semestre/), lugar: col(/lugar/), fecha: col(/fecha/),
                cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/)};
     const g = (r, k) => c[k] > -1 ? String(r[c[k]] || "").trim() : "";
-    const O = {}, dest = [], rec = {};
+    const O = {}, dest = [], rec = {}, solo = [];
     rows.forEach(r => {
-      const id = g(r, "id").replace(/^https?:\/\/archive\.org\/details\//, "").replace(/\/.*$/, ""); if (!id) return;
+      let id = g(r, "id").replace(/^https?:\/\/archive\.org\/details\//, "").replace(/\/.*$/, "");
+      if (!id && ytId(g(r, "yt"))) { id = "yt-" + ytId(g(r, "yt")); solo.push(id); }
+      if (!id) return;
       const tipo = g(r, "tipo");
       O[id] = {curso: g(r, "curso"), sede: g(r, "sede"), semestre: g(r, "sem"), lugar: g(r, "lugar"), fecha: fechaLarga(g(r, "fecha")),
+               titulo: g(r, "titulo"), sinopsis: g(r, "sin"), licencia: g(r, "lic"), fechaISO: g(r, "fecha"),
                creditos: g(r, "cred"), youtube: ytId(g(r, "yt")), instagram: g(r, "ig"),
                tipo: /p[oó]dcast|sonora/i.test(tipo) ? "Pódcast" : /video/i.test(tipo) ? "Video" : /fotograf/i.test(tipo) ? "Fotografía" : ""};
       if (/^s[ií]/i.test(g(r, "dest"))) dest.push(id);
       const rr = g(r, "rec"); if (rr) (rec[rr] = rec[rr] || []).push(id);
     });
-    return {O, dest, rec: Object.entries(rec).map(([titulo, obras]) => ({titulo, obras}))};
+    return {O, dest, solo: solo.reverse(), rec: Object.entries(rec).map(([titulo, obras]) => ({titulo, obras}))};
   } catch (e) { return {}; }
 }
 
@@ -85,6 +88,8 @@ async function cargar() {
   if (C.rec && C.rec.length) A.recorridos = [...arr(A.recorridos), ...C.rec];
   const partes = new Set(Object.values(O).flatMap(o => arr(o.partes)));
   const all = docs.map(d => obraDe(d, O[d.identifier] || {}));
+  arr(C.solo).forEach(id => { const o = O[id]; all.push(obraDe({identifier: id, title: o.titulo, creator: String(o.creditos || "").split("\n")[0].replace(/\s*[–-].*$/, ""),
+    description: o.sinopsis, date: o.fechaISO, mediatype: "movies", licenseurl: o.licencia}, o)); });
   const byId = Object.fromEntries(all.map(w => [w.id, w]));
   all.forEach(w => { w.parts = arr((O[w.id] || {}).partes).map(p => byId[p]).filter(Boolean); });
   W = all.filter(w => !partes.has(w.id));
@@ -99,10 +104,11 @@ function obraDe(d, o) {
     type: tipo, course: o.curso || "", sede: o.sede || "", sem: o.semestre || year, role: o.rol || "", place: o.lugar || "",
     date: o.fecha || "", lic: licencia(d.licenseurl), tags: arr(d.subject).flatMap(s => String(s).split(/[;,]/)).map(s => s.trim()).filter(s => s && s.toLowerCase() !== String(A.etiqueta).toLowerCase()),
     yt: ytId(o.youtube), ig: o.instagram || "", cred: o.creditos || "", hue: [...d.identifier].reduce((a, c) => a + c.charCodeAt(0), 0) % 5,
-    ia: "https://archive.org/details/" + d.identifier, photos: [], audio: "", video: "", dur: ""
+    ia: d.identifier.startsWith("yt-") ? "" : "https://archive.org/details/" + d.identifier, photos: [], audio: "", video: "", dur: ""
   };
 }
 async function meta(w) {
+  if (!w.ia) return;
   const m = await (await fetch("https://archive.org/metadata/" + encodeURIComponent(w.id))).json();
   const fs = (m.files || []).filter(f => !/^__ia_|_thumb\.|\.torrent$|_meta\.|_files\./.test(f.name));
   const orig = fs.filter(f => f.source === "original");
@@ -129,7 +135,7 @@ function thumb(w, big) {
   const W2 = big ? 1600 : 700;
   if (w.photos.length) return img(iiif(w.id, w.photos[0], W2), w.title, dl(w.id, w.photos[0]));
   if (w.type === "Transmedia" && w.parts.length) return thumb(w.parts[0], big);
-  if (w.yt) return img(`https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/${big ? "maxresdefault" : "hqdefault"}.jpg`, w.title, tile(w.id));
+  if (w.yt) return img(`https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/${big ? "maxresdefault" : "hqdefault"}.jpg`, w.title, w.ia ? tile(w.id) : `https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/hqdefault.jpg`);
   if (w.type === "Video") return img(tile(w.id), w.title);
   return art(w);
 }
@@ -261,7 +267,7 @@ function obra(id) {
    <a class="btn main" href="${esc(w.ig || A.instagram || "https://www.instagram.com/")}" target="_blank" rel="noopener">Conversemos sobre esta obra en Instagram</a>
    <div class="share"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(msg + " " + url)}" target="_blank" rel="noopener">Compartir en WhatsApp</a><a class="btn" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener">Compartir en Facebook</a><button class="btn" type="button" id="copy">Copiar enlace</button></div>
    <p class="mute" style="font-size:14px;margin:0 0 14px" id="cmsg">Al compartir, el mensaje incluye título, autor, curso y licencia.</p>
-   <a class="btn" href="${esc(w.ia)}" target="_blank" rel="noopener">Ver original en Internet Archive</a></div>`;
+   ${w.ia ? `<a class="btn" href="${esc(w.ia)}" target="_blank" rel="noopener">Ver original en Internet Archive</a>` : `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(w.yt)}" target="_blank" rel="noopener">Ver en YouTube</a>`}</div>`;
   if ($("parts")) $("parts").onclick = e => { const b = e.target.closest("button"); if (b) { th.children[+b.dataset.k].click(); scrollTo({top: 0, behavior: "smooth"}); } };
   $("copy").onclick = async () => { try { await navigator.clipboard.writeText(msg + " " + url); $("cmsg").textContent = "Enlace copiado con sus créditos."; } catch (x) { $("cmsg").textContent = url; } };
   $("rel").innerHTML = W.filter(x => x !== w && (x.course === w.course || x.type === w.type)).concat(W.filter(x => x !== w)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 4).map(card).join("");
