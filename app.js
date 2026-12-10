@@ -52,13 +52,14 @@ async function catalogo() {
     const h = rows.shift().map(x => x.trim().toLowerCase());
     const col = re => h.findIndex(x => re.test(x));
     const c = {id: col(/id internet archive/), titulo: col(/^t[ií]tulo/), sin: col(/sinopsis/), lic: col(/licencia/), tipo: col(/^tipo/), curso: col(/asignatura|curso/), sede: col(/^sede/), sem: col(/semestre/), lugar: col(/lugar/), fecha: col(/fecha/),
-               cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/)};
+               cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/), vis: col(/^visible/)};
     const g = (r, k) => c[k] > -1 ? String(r[c[k]] || "").trim() : "";
-    const O = {}, dest = [], rec = {}, solo = [];
+    const O = {}, dest = [], rec = {}, solo = [], ocultas = [];
     rows.forEach(r => {
       let id = g(r, "id").replace(/^https?:\/\/archive\.org\/details\//, "").replace(/\/.*$/, "");
       if (!id && ytId(g(r, "yt"))) { id = "yt-" + ytId(g(r, "yt")); solo.push(id); }
       if (!id) return;
+      if (/^no/i.test(g(r, "vis"))) { ocultas.push(id); const k = solo.indexOf(id); if (k > -1) solo.splice(k, 1); return; }
       const tipo = g(r, "tipo");
       O[id] = {curso: g(r, "curso"), sede: g(r, "sede"), semestre: g(r, "sem"), lugar: g(r, "lugar"), fecha: fechaLarga(g(r, "fecha")),
                titulo: g(r, "titulo"), sinopsis: g(r, "sin"), licencia: g(r, "lic"), fechaISO: g(r, "fecha"),
@@ -67,7 +68,7 @@ async function catalogo() {
       if (/^s[ií]/i.test(g(r, "dest"))) dest.push(id);
       const rr = g(r, "rec"); if (rr) (rec[rr] = rec[rr] || []).push(id);
     });
-    return {O, dest, solo: solo.reverse(), rec: Object.entries(rec).map(([titulo, obras]) => ({titulo, obras}))};
+    return {ok: true, O, ocultas, dest, solo: solo.reverse(), rec: Object.entries(rec).map(([titulo, obras]) => ({titulo, obras}))};
   } catch (e) { return {}; }
 }
 
@@ -86,7 +87,8 @@ async function cargar() {
   if (C.rec && C.rec.length) A.recorridos = [...arr(A.recorridos), ...C.rec];
   const partes = new Set(Object.values(O).flatMap(o => arr(o.partes)));
   // Si hay catálogo, solo se muestran las obras registradas en él (evita duplicados o pruebas sueltas en Archive).
-  if (C.O && Object.keys(C.O).length) docs = docs.filter(d => d.identifier in O);
+  arr(C.ocultas).forEach(id => delete O[id]);
+  if (C.ok) docs = docs.filter(d => d.identifier in O);
   const all = docs.map(d => obraDe(d, O[d.identifier] || {}));
   arr(C.solo).forEach(id => { const o = O[id]; all.push(obraDe({identifier: id, title: o.titulo, creator: String(o.creditos || "").split("\n")[0].replace(/\s*[–-].*$/, ""),
     description: o.sinopsis, date: o.fechaISO, mediatype: "movies", licenseurl: o.licencia}, o)); });
