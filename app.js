@@ -1,5 +1,5 @@
 /* Aula Narrativa · vitrina
-   Las obras se leen en vivo desde Internet Archive (cuenta del proyecto + etiqueta).
+   Las obras se leen en vivo desde el archivo del proyecto.
    Los datos que Archive no guarda (curso, sede, semestre, YouTube, Instagram, recorridos) vienen de ajustes.json. */
 (() => {
 "use strict";
@@ -26,7 +26,7 @@ function licencia(url) {
   if (u.includes("by-nd")) return ["CC BY-ND " + v, "Puedes compartirla dando crédito, sin modificarla.", url];
   if (u.includes("/by/")) return ["CC BY " + v, "Puedes compartirla y adaptarla dando crédito a sus autores.", url];
   if (u.includes("publicdomain") || u.includes("zero")) return ["Dominio público", "Puedes usarla libremente.", url];
-  return ["Licencia de los autores", "Consulta las condiciones de uso en Internet Archive.", url];
+  return ["Licencia de los autores", "Consulta a sus autores las condiciones de uso.", url];
 }
 async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({length: n}, async () => { while (i < items.length) { const k = i++; try { await fn(items[k]); } catch (e) {} } })); }
 
@@ -78,7 +78,7 @@ async function cargar() {
   const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&${fl}&sort[]=publicdate+desc&rows=500&output=json`;
   let docs;
   try { docs = (await (await fetch(url)).json()).response.docs; }
-  catch (e) { estado("No pudimos conectar con Internet Archive. Intenta de nuevo en unos minutos."); return; }
+  catch (e) { estado("No pudimos cargar las obras. Intenta de nuevo en unos minutos."); return; }
   const C = await catalogo();
   const O = {...(A.obras || {})};
   Object.entries(C.O || {}).forEach(([id, o]) => { O[id] = {...(O[id] || {}), ...Object.fromEntries(Object.entries(o).filter(([, v]) => v))}; });
@@ -267,7 +267,7 @@ function obra(id) {
    <a class="btn main" href="${esc(w.ig || A.instagram || "https://www.instagram.com/")}" target="_blank" rel="noopener">Conversemos sobre esta obra en Instagram</a>
    <div class="share"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(msg + " " + url)}" target="_blank" rel="noopener">Compartir en WhatsApp</a><a class="btn" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener">Compartir en Facebook</a><button class="btn" type="button" id="copy">Copiar enlace</button></div>
    <p class="mute" style="font-size:14px;margin:0 0 14px" id="cmsg">Al compartir, el mensaje incluye título, autor, curso y licencia.</p>
-   ${w.ia ? `<a class="btn" href="${esc(w.ia)}" target="_blank" rel="noopener">Ver original en Internet Archive</a>` : `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(w.yt)}" target="_blank" rel="noopener">Ver en YouTube</a>`}</div>`;
+   ${w.yt ? `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(w.yt)}" target="_blank" rel="noopener">Ver en YouTube</a>` : ""}</div>`;
   if ($("parts")) $("parts").onclick = e => { const b = e.target.closest("button"); if (b) { th.children[+b.dataset.k].click(); scrollTo({top: 0, behavior: "smooth"}); } };
   $("copy").onclick = async () => { try { await navigator.clipboard.writeText(msg + " " + url); $("cmsg").textContent = "Enlace copiado con sus créditos."; } catch (x) { $("cmsg").textContent = url; } };
   $("rel").innerHTML = W.filter(x => x !== w && (x.course === w.course || x.type === w.type)).concat(W.filter(x => x !== w)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 4).map(card).join("");
