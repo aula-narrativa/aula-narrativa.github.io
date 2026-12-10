@@ -1,6 +1,6 @@
 # Aula Narrativa
 
-**Más allá de la nota.** Archivo abierto de obras sonoras, audiovisuales, fotográficas y transmedia de estudiantes de Comunicación Social y Periodismo.
+**Más allá de la nota.** Archivo abierto de obras sonoras, audiovisuales, fotográficas y transmedia de estudiantes de Comunicación Social y Periodismo, y producciones de su docente.
 
 Sitio: https://aula-narrativa.github.io
 
