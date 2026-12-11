@@ -87,7 +87,7 @@ async function catalogo() {
 async function cargar() {
   try { A = await (await fetch("ajustes.json", {cache: "no-store"})).json(); } catch (e) { A = {}; }
   // Portada fija mientras llegan las obras, para que la entrada no se vea en negro.
-  if (A.portada) $("hero").insertAdjacentHTML("afterbegin", `<div class="sl on poster"><img src="${esc(A.portada)}" alt="" fetchpriority="high"></div>`);
+  if (A.portada) $("hero").insertAdjacentHTML("afterbegin", `<div class="sl on poster"><img src="${esc(A.portada)}" alt="" fetchpriority="high" onerror="this.parentNode.remove()"></div>`);
   const q = `uploader:(${A.cuentaArchive}) AND subject:(${A.etiqueta})`;
   const fl = ["identifier","title","creator","description","date","mediatype","licenseurl","subject","publicdate"].map(f => "fl[]=" + f).join("&");
   const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&${fl}&sort[]=publicdate+desc&rows=500&output=json`;
