@@ -10,7 +10,8 @@ const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
 const INK = ["#0a7c84","#7a4e2e","#3b4a6b","#8a2f3c","#3d5a3a"];
 const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const SITE = "https://aula-narrativa.github.io/";
-let A = {}, W = [], soundOn = false;
+let A = {}, W = [], RS = [], soundOn = false;
+const slugify = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /* ---------- utilidades de Archive ---------- */
 const dl = (id, name) => `https://archive.org/download/${encodeURIComponent(id)}/${name.split("/").map(encodeURIComponent).join("/")}`;
@@ -59,10 +60,10 @@ async function catalogo() {
     const h = rows.shift().map(x => x.trim().toLowerCase());
     const col = re => h.findIndex(x => re.test(x));
     const c = {id: col(/id internet archive/), titulo: col(/^t[ií]tulo/), sin: col(/sinopsis/), lic: col(/licencia/), tipo: col(/^tipo/), curso: col(/asignatura|curso/), sede: col(/^sede/), sem: col(/semestre/), lugar: col(/lugar/), fecha: col(/fecha/),
-               cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/), vis: col(/^visible/)};
+               cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/), vis: col(/^visible/), ord: col(/orden en recorrido/), pres: col(/presentaci[oó]n del recorrido/)};
     const g = (r, k) => c[k] > -1 ? String(r[c[k]] || "").trim() : "";
-    const O = {}, dest = [], rec = {}, solo = [], ocultas = [];
-    rows.forEach(r => {
+    const O = {}, dest = [], rec = {}, solo = [], ocultas = [], pres = {};
+    rows.forEach((r, fila) => {
       let id = g(r, "id").replace(/^https?:\/\/archive\.org\/details\//, "").replace(/\/.*$/, "");
       if (!id && ytId(g(r, "yt"))) { id = "yt-" + ytId(g(r, "yt")); solo.push(id); }
       if (!id) return;
@@ -73,9 +74,11 @@ async function catalogo() {
                creditos: g(r, "cred"), youtube: ytId(g(r, "yt")), instagram: g(r, "ig"),
                tipo: /p[oó]dcast|sonora/i.test(tipo) ? "Pódcast" : /video/i.test(tipo) ? "Video" : /fotograf/i.test(tipo) ? "Fotografía" : ""};
       if (/^s[ií]/i.test(g(r, "dest"))) dest.push(id);
-      const rr = g(r, "rec"); if (rr) (rec[rr] = rec[rr] || []).push(id);
+      const rr = g(r, "rec");
+      if (rr) { (rec[rr] = rec[rr] || []).push({id, ord: parseFloat(g(r, "ord")), fila}); if (!pres[rr] && g(r, "pres")) pres[rr] = g(r, "pres"); }
     });
-    return {ok: true, O, ocultas, dest, solo: solo.reverse(), rec: Object.entries(rec).map(([titulo, obras]) => ({titulo, obras}))};
+    return {ok: true, O, ocultas, dest, solo: solo.reverse(), rec: Object.entries(rec).map(([titulo, xs]) => ({titulo, descripcion: pres[titulo] || "",
+      obras: xs.sort((a, b) => (isNaN(a.ord) ? 1e9 : a.ord) - (isNaN(b.ord) ? 1e9 : b.ord) || a.fila - b.fila).map(x => x.id)}))};
   } catch (e) { return {}; }
 }
 
@@ -192,8 +195,9 @@ function iniciar() {
     if (!reduce && SL.length > 1) setInterval(() => { if (!$("v-inicio").classList.contains("on")) return; const sl = $("hero").querySelectorAll(".sl"); sl[hi].classList.remove("on"); hi = (hi + 1) % SL.length; sl[hi].classList.add("on"); set(); }, 6000);
   }
   if (W.length) $("recent").innerHTML = W.slice(0, 8).map(card).join("");
-  const R = arr(A.recorridos).map(r => ({...r, w: arr(r.obras).map(id => W.find(w => w.id === id)).filter(Boolean)})).filter(r => r.w.length);
-  if (R.length) $("routes").innerHTML = R.map(r => `<a class="route" href="#obra-${esc(r.w[0].id)}"><div class="mini">${r.w.slice(0, 4).map(w => thumb(w)).join("")}</div><div><h3>${esc(r.titulo)}</h3><p>${esc(r.descripcion || "")}</p></div></a>`).join("");
+  RS = arr(A.recorridos).map(r => ({...r, slug: slugify(r.titulo), w: arr(r.obras).map(id => W.find(w => w.id === id)).filter(Boolean)})).filter(r => r.w.length);
+  const corto = t => { t = String(t || ""); return t.length > 140 ? t.slice(0, 137).replace(/\s+\S*$/, "") + "…" : t; };
+  if (RS.length) $("routes").innerHTML = RS.map(r => `<a class="route" href="#recorrido-${esc(r.slug)}"><div class="mini">${r.w.slice(0, 4).map(w => thumb(w)).join("")}</div><div><h3>${esc(r.titulo)}</h3><p>${esc(corto(r.descripcion))}</p><span class="cnt2">${r.w.length} ${r.w.length === 1 ? "obra" : "obras"} · Entrar al recorrido →</span></div></a>`).join("");
   else $("routes").closest(".band").hidden = true;
   filtros(); route();
 }
@@ -255,6 +259,12 @@ function viz(w) {
       x.fillStyle = i / n < pr ? "#4cc2c7" : "rgba(255,255,255,.25)"; x.fillRect(i * bw + bw * .2, (H - hh) / 2, bw * .6, hh); }
     raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f);
 }
+function recorrido(slug) {
+  const r = RS.find(x => x.slug === slug); if (!r) { location.hash = "#inicio"; return; }
+  $("rec").innerHTML = `<div class="rhead"><p class="eyebrow">Recorrido · ${r.w.length} ${r.w.length === 1 ? "obra" : "obras"}</p><h1 style="font-size:clamp(36px,5vw,60px)">${esc(r.titulo)}</h1>
+    ${r.descripcion ? `<p class="pres">${esc(r.descripcion).replace(/\n/g, "<br>")}</p>` : ""}<a class="btn main" href="#obra-${esc(r.w[0].id)}">Comenzar el recorrido →</a></div>
+    <div class="rlist">${r.w.map((w, i) => `<div class="it"><span class="n">${i + 1}</span>${card(w)}</div>`).join("")}</div>`;
+}
 function obra(id) {
   const w = W.find(x => x.id === id) || W.flatMap(x => x.parts).find(x => x.id === id); if (!w) { location.hash = "#explorar"; return; }
   const th = $("thumbs"); th.hidden = !(w.photos.length > 1 || w.parts.length);
@@ -268,6 +278,10 @@ function obra(id) {
     sala(w);
   }
   const L = w.lic, url = SITE + "#obra-" + w.id, msg = `${w.title} – ${w.author}${w.course ? ", " + w.course : ""}${w.sem ? " " + w.sem : ""}. ${L[0]}`;
+  const rt = RS.find(r => r.w.some(x => x.id === id));
+  if (rt) { const k = rt.w.findIndex(x => x.id === id), pv = rt.w[k - 1], nx = rt.w[k + 1];
+    $("rnav").innerHTML = `<div class="rnav"><div class="rt"><small>Recorrido · ${k + 1} de ${rt.w.length}</small><a href="#recorrido-${esc(rt.slug)}">${esc(rt.titulo)}</a></div>${pv ? `<a class="btn" href="#obra-${esc(pv.id)}">← Anterior</a>` : ""}${nx ? `<a class="btn main" href="#obra-${esc(nx.id)}">Siguiente →</a>` : `<a class="btn" href="#recorrido-${esc(rt.slug)}">Ver todo el recorrido</a>`}</div>`;
+  } else $("rnav").innerHTML = "";
   $("info").innerHTML = `<div>${w.role ? `<p class="by">${esc(w.author)} <span class="mute">· ${esc(w.role)}</span></p>` : `<p class="by">${esc(w.author)}</p>`}<p style="margin:0 0 18px;font-size:17px">${esc(w.desc)}</p>
    ${w.parts.length ? `<h2 style="font-size:24px;margin:20px 0 4px">Piezas del proyecto</h2><div class="parts" id="parts">${w.parts.map((p, i) => `<button type="button" class="part" data-k="${i}"><span class="pt">${thumb(p)}</span><span><b>${esc(p.title)}</b><small>${esc(p.type)}${p.dur ? " · " + p.dur : ""}</small></span></button>`).join("")}</div>` : ""}
    <div class="tags">${w.tags.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>
@@ -294,15 +308,15 @@ $("snd").onclick = () => setSound(!soundOn);
 
 /* ---------- rutas ---------- */
 function route() {
-  const h = decodeURIComponent(location.hash.slice(1)) || "inicio"; let v = h.startsWith("obra-") ? "obra" : h;
-  if (!["inicio", "explorar", "acerca", "obra"].includes(v)) v = "inicio";
-  const apply = () => { cancelAnimationFrame(raf); if (v === "obra") { obra(h.slice(5)); wake(); }
+  const h = decodeURIComponent(location.hash.slice(1)) || "inicio"; let v = h.startsWith("obra-") ? "obra" : h.startsWith("recorrido-") ? "recorrido" : h;
+  if (!["inicio", "explorar", "acerca", "obra", "recorrido"].includes(v)) v = "inicio";
+  const apply = () => { cancelAnimationFrame(raf); if (v === "obra") { obra(h.slice(5)); wake(); } if (v === "recorrido") recorrido(h.slice(10));
     document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
     document.querySelectorAll(".nav a").forEach(a => a.dataset.v === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); scrollTo(0, 0); };
-  stopPrev(); if (v === "obra" && !W.length) { apply(); return; }
+  stopPrev(); if ((v === "obra" || v === "recorrido") && !W.length) { apply(); return; }
   if (document.startViewTransition && !reduce) document.startViewTransition(apply); else apply();
 }
 addEventListener("hashchange", route);
-document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + ((location.hash.slice(1) || "inicio").startsWith("obra-") ? "inicio" : (location.hash.slice(1) || "inicio"))));
+document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + (/^(obra|recorrido)-/.test(location.hash.slice(1) || "inicio") ? "inicio" : (location.hash.slice(1) || "inicio"))));
 cargar();
 })();

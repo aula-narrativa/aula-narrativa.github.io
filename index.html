@@ -198,10 +198,22 @@ body.playing .foot{padding-bottom:110px}
 #v-obra .wall .card p{color:#a5a8ad}
 @media(max-width:760px){.info{grid-template-columns:minmax(0,1fr)}.stage{height:74svh}.ov h1{font-size:28px}}
 </style>
+<style>
+.rhead{max-width:72ch;margin-bottom:28px}.eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:13px;font-weight:600;color:var(--pat);margin:0 0 10px}
+.rhead p.pres{font-size:18px;margin:14px 0 18px}
+.rlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:24px}
+.rlist .it{position:relative}.rlist .n{position:absolute;z-index:2;right:10px;top:10px;min-width:34px;height:34px;padding:0 10px;border-radius:999px;background:var(--pat);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+.rnav{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;padding:14px 18px;border:1px solid rgba(255,255,255,.22);border-radius:6px;margin-bottom:30px}
+.rnav .rt{flex:1;min-width:200px}.rnav .rt small{display:block;opacity:.7;font-size:13px;text-transform:uppercase;letter-spacing:.1em}.rnav .rt a{font-weight:600}
+.route .cnt2{display:block;margin-top:6px;font-size:13px;color:var(--pat);font-weight:600}
+</style>
+<section class="view" id="v-recorrido"><div class="band"><div class="wrap" id="rec"></div></div></section>
+
 <section class="view" id="v-obra">
   <div class="stage" id="stage"></div>
   <div class="thumbs" id="thumbs" hidden></div>
   <div class="band"><div class="wrap">
+    <div id="rnav"></div>
     <div class="info" id="info"></div>
     <div style="margin-top:56px"><div class="sec-h"><h2>Sigue en el archivo</h2></div><div class="wall" id="rel"></div></div>
   </div></div>
