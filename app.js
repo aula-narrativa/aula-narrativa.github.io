@@ -52,6 +52,8 @@ function firma(cred) {
 }
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 function fechaLarga(s) { const m = String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); return m ? `${+m[3]} de ${MESES[+m[2]-1]} de ${m[1]}` : String(s || ""); }
+// Formato de imagen de un video con franjas negras propias (p. ej. "2.39", "2,39:1" o "21:9").
+const parseAr = s => { const m = String(s || "").replace(",", ".").match(/^\s*(\d+(?:\.\d+)?)\s*(?::\s*(\d+(?:\.\d+)?))?/); return m ? +m[1] / (+m[2] || 1) : 0; };
 const ytId = s => { s = String(s || "").trim(); const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/); return m ? m[1] : /^[\w-]{11}$/.test(s) ? s : ""; };
 async function catalogo() {
   if (!A.catalogo) return {};
@@ -60,7 +62,7 @@ async function catalogo() {
     const h = rows.shift().map(x => x.trim().toLowerCase());
     const col = re => h.findIndex(x => re.test(x));
     const c = {id: col(/id internet archive/), titulo: col(/^t[ií]tulo/), sin: col(/sinopsis/), lic: col(/licencia/), tipo: col(/^tipo/), curso: col(/asignatura|curso/), sede: col(/^sede/), sem: col(/semestre/), lugar: col(/lugar/), fecha: col(/fecha/),
-               cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/), vis: col(/^visible/), ord: col(/orden en recorrido/), pres: col(/presentaci[oó]n del recorrido/)};
+               cred: col(/autores/), yt: col(/youtube/), ig: col(/instagram/), dest: col(/destacada/), rec: col(/recorrido/), vis: col(/^visible/), formato: col(/formato/), ord: col(/orden en recorrido/), pres: col(/presentaci[oó]n del recorrido/)};
     const g = (r, k) => c[k] > -1 ? String(r[c[k]] || "").trim() : "";
     const O = {}, dest = [], rec = {}, solo = [], ocultas = [], pres = {};
     rows.forEach((r, fila) => {
@@ -71,7 +73,7 @@ async function catalogo() {
       const tipo = g(r, "tipo");
       O[id] = {curso: g(r, "curso"), sede: g(r, "sede"), semestre: g(r, "sem"), lugar: g(r, "lugar"), fecha: fechaLarga(g(r, "fecha")),
                titulo: g(r, "titulo"), sinopsis: g(r, "sin"), licencia: g(r, "lic"), fechaISO: g(r, "fecha"),
-               creditos: g(r, "cred"), youtube: ytId(g(r, "yt")), instagram: g(r, "ig"),
+               creditos: g(r, "cred"), youtube: ytId(g(r, "yt")), instagram: g(r, "ig"), formato: g(r, "formato"),
                tipo: /p[oó]dcast|sonora/i.test(tipo) ? "Pódcast" : /video/i.test(tipo) ? "Video" : /fotograf/i.test(tipo) ? "Fotografía" : ""};
       if (/^s[ií]/i.test(g(r, "dest"))) dest.push(id);
       const rr = g(r, "rec");
@@ -84,6 +86,8 @@ async function catalogo() {
 
 async function cargar() {
   try { A = await (await fetch("ajustes.json", {cache: "no-store"})).json(); } catch (e) { A = {}; }
+  // Portada fija mientras llegan las obras, para que la entrada no se vea en negro.
+  if (A.portada) $("hero").insertAdjacentHTML("afterbegin", `<div class="sl on poster"><img src="${esc(A.portada)}" alt="" fetchpriority="high"></div>`);
   const q = `uploader:(${A.cuentaArchive}) AND subject:(${A.etiqueta})`;
   const fl = ["identifier","title","creator","description","date","mediatype","licenseurl","subject","publicdate"].map(f => "fl[]=" + f).join("&");
   const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&${fl}&sort[]=publicdate+desc&rows=500&output=json`;
@@ -115,7 +119,7 @@ function obraDe(d, o) {
     id: d.identifier, title: txt(d.title) || d.identifier, author: arr(d.creator).map(txt).join(", "), desc: txt(arr(d.description).join(" ")),
     type: tipo, course: o.curso || "", sede: o.sede || "", sem: o.semestre || year, role: o.rol || "", place: o.lugar || "",
     date: o.fecha || "", lic: licencia(d.licenseurl), tags: arr(d.subject).flatMap(s => String(s).split(/[;,]/)).map(s => s.trim()).filter(s => s && s.toLowerCase() !== String(A.etiqueta).toLowerCase()),
-    yt: ytId(o.youtube), ig: o.instagram || "", cred: o.creditos || "", hue: [...d.identifier].reduce((a, c) => a + c.charCodeAt(0), 0) % 5,
+    yt: ytId(o.youtube), ar: parseAr(o.formato), ig: o.instagram || "", cred: o.creditos || "", hue: [...d.identifier].reduce((a, c) => a + c.charCodeAt(0), 0) % 5,
     ia: d.identifier.startsWith("yt-") ? "" : "https://archive.org/details/" + d.identifier, photos: [], audio: "", video: "", dur: ""
   };
 }
@@ -147,10 +151,13 @@ function thumb(w, big) {
   const W2 = big ? 1600 : 700;
   if (w.photos.length) return img(iiif(w.id, w.photos[0], W2), w.title, dl(w.id, w.photos[0]));
   if (w.type === "Transmedia" && w.parts.length) return thumb(w.parts[0], big);
-  if (w.yt) return img(`https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/${big ? "maxresdefault" : "hqdefault"}.jpg`, w.title, w.ia ? tile(w.id) : `https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/hqdefault.jpg`);
+  if (w.yt) { const i = img(`https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/${big ? "maxresdefault" : "hqdefault"}.jpg`, w.title, w.ia ? tile(w.id) : `https://i.ytimg.com/vi/${encodeURIComponent(w.yt)}/hqdefault.jpg`);
+    return w.ar ? `<span class="yb" data-ar="${w.ar}">${i}</span>` : i; }
   if (w.type === "Video") return img(tile(w.id), w.title);
   return art(w);
 }
+// Recorta las franjas negras de las miniaturas de videos con formato declarado.
+document.addEventListener("load", e => { const i = e.target, ar = i.tagName === "IMG" && i.parentNode && +i.parentNode.dataset.ar; if (!ar || !i.naturalHeight) return; const f = i.naturalWidth / i.naturalHeight / ar; i.style.scale = f < .98 ? (1 / f).toFixed(3) : ""; }, true);
 const ratio = w => w.photos.length ? "" : w.type === "Video" || w.yt ? "aspect-ratio:16/9" : w.type === "Pódcast" || w.type === "Audio" ? "aspect-ratio:1/1" : "aspect-ratio:4/5";
 const sounds = w => !!w.audio;
 const card = w => `<a class="card" href="#obra-${esc(w.id)}" data-id="${esc(w.id)}"><div class="th" style="${ratio(w)}">${thumb(w)}<span class="tag">${esc(w.type)}</span>${sounds(w) ? '<span class="hint">♪ Adelanto</span>' : ""}</div><h3>${esc(w.title)}</h3><p>${esc(w.author)}${w.sem ? " · " + esc(w.sem) : ""}</p></a>`;
@@ -190,14 +197,20 @@ function iniciar() {
   const SL = (dest.length ? dest : W.filter(w => w.photos.length || w.yt).slice(0, 5));
   if (!W.length) { estado("Muy pronto, las primeras obras de Aula Narrativa."); $("hero").classList.add("solo"); }
   if (SL.length) {
-    $("hero").insertAdjacentHTML("afterbegin", SL.map((w, i) => `<div class="sl${i ? "" : " on"}">${thumb(w, true)}</div>`).join(""));
+    const html = SL.map((w, i) => `<div class="sl${i ? "" : " on"}">${i ? thumb(w, true) : thumb(w, true).replace('loading="lazy"', 'loading="eager"')}</div>`).join("");
+    const poster = $("hero").querySelector(".poster");
+    if (poster) { poster.insertAdjacentHTML("afterend", html); const f = $("hero").querySelector(".sl:not(.poster) img"), done = () => setTimeout(() => poster.remove(), 200);
+      if (!f || f.complete) done(); else { f.addEventListener("load", done, {once: true}); f.addEventListener("error", done, {once: true}); } }
+    else $("hero").insertAdjacentHTML("afterbegin", html);
     let hi = 0; const set = () => { const w = SL[hi]; $("heroNow").textContent = `Ahora: ${w.title} · ${w.author}`; $("heroGo").href = "#obra-" + w.id; $("heroGo").textContent = "Entrar a la obra"; }; set();
-    if (!reduce && SL.length > 1) setInterval(() => { if (!$("v-inicio").classList.contains("on")) return; const sl = $("hero").querySelectorAll(".sl"); sl[hi].classList.remove("on"); hi = (hi + 1) % SL.length; sl[hi].classList.add("on"); set(); }, 6000);
+    if (!reduce && SL.length > 1) setInterval(() => { if (!$("v-inicio").classList.contains("on")) return; const sl = $("hero").querySelectorAll(".sl:not(.poster)"); sl[hi].classList.remove("on"); hi = (hi + 1) % SL.length; sl[hi].classList.add("on"); set(); }, 6000);
   }
   if (W.length) $("recent").innerHTML = W.slice(0, 8).map(card).join("");
-  RS = arr(A.recorridos).map(r => ({...r, slug: slugify(r.titulo), w: arr(r.obras).map(id => W.find(w => w.id === id)).filter(Boolean)})).filter(r => r.w.length);
+  // Nombres de recorrido escritos todo en mayúsculas se muestran como "Monumentos".
+  const nombre = t => { t = String(t || "").trim(); return t.length > 3 && t === t.toUpperCase() && t !== t.toLowerCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t; };
+  RS = arr(A.recorridos).map(r => ({...r, titulo: nombre(r.titulo), slug: slugify(r.titulo), w: arr(r.obras).map(id => W.find(w => w.id === id)).filter(Boolean)})).filter(r => r.w.length);
   const corto = t => { t = String(t || ""); return t.length > 140 ? t.slice(0, 137).replace(/\s+\S*$/, "") + "…" : t; };
-  if (RS.length) $("routes").innerHTML = RS.map(r => `<a class="route" href="#recorrido-${esc(r.slug)}"><div class="mini">${r.w.slice(0, 4).map(w => thumb(w)).join("")}</div><div><h3>${esc(r.titulo)}</h3><p>${esc(corto(r.descripcion))}</p><span class="cnt2">${r.w.length} ${r.w.length === 1 ? "obra" : "obras"} · Entrar al recorrido →</span></div></a>`).join("");
+  if (RS.length) $("routes").innerHTML = RS.map(r => `<a class="route" href="#recorrido-${esc(r.slug)}"><div class="mini">${r.w.slice(0, 4).map(w => thumb(w)).join("")}</div><div><h3>${esc(r.titulo)}</h3>${r.descripcion ? `<p>${esc(corto(r.descripcion))}</p>` : ""}<span class="cnt2">${r.w.length} ${r.w.length === 1 ? "obra" : "obras"} · Entrar al recorrido →</span></div></a>`).join("");
   else $("routes").closest(".band").hidden = true;
   filtros(); route();
 }

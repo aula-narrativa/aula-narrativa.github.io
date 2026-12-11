@@ -4,6 +4,7 @@
   "etiqueta": "aulanarrativa",
   "instagram": "https://www.instagram.com/aula.narrativa/",
   "catalogo": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQmdJDus8mKNP6DU6BDQjutpd-Zj2zIRuK0l7zHMdrfp0cClUz8Qc7g_yr0HCsI0K-FDBkjrI6KQHSf/pub?gid=3294712&single=true&output=csv",
+  "portada": "https://iiif.archive.org/iiif/3/cacica-gaitana-timana-2026b%2FCacica_1.jpg/full/1600,/0/default.jpg",
   "destacadas": [
     "cacica-gaitana-timana-2026b"
   ],
@@ -18,6 +19,9 @@
       "rol": "fotografía",
       "youtube": "",
       "instagram": ""
+    },
+    "yt-VT613UiUFuI": {
+      "formato": "2.39"
     }
   }
 }
