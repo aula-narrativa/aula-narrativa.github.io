@@ -42,6 +42,13 @@ function csv(text) {
   if (f || row.length) { row.push(f); rows.push(row); }
   return rows;
 }
+// Firma: todas las personas que comparten el rol de la primera línea de créditos ("Nombre – rol").
+function firma(cred) {
+  const ls = String(cred || "").split("\n").map(x => x.trim()).filter(Boolean).map(x => { const m = x.split(/\s+[–-]\s+/); return {n: m[0].trim(), r: (m[1] || "").trim().toLowerCase()}; });
+  if (!ls.length) return "";
+  const ns = !ls[0].r ? [ls[0].n] : ls.filter(x => x.r === ls[0].r).map(x => x.n);
+  return ns.length > 1 ? ns.slice(0, -1).join(", ") + " y " + ns[ns.length - 1] : ns[0];
+}
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 function fechaLarga(s) { const m = String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); return m ? `${+m[3]} de ${MESES[+m[2]-1]} de ${m[1]}` : String(s || ""); }
 const ytId = s => { s = String(s || "").trim(); const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/); return m ? m[1] : /^[\w-]{11}$/.test(s) ? s : ""; };
@@ -90,7 +97,7 @@ async function cargar() {
   arr(C.ocultas).forEach(id => delete O[id]);
   if (C.ok) docs = docs.filter(d => d.identifier in O);
   const all = docs.map(d => obraDe(d, O[d.identifier] || {}));
-  arr(C.solo).forEach(id => { const o = O[id]; all.push(obraDe({identifier: id, title: o.titulo, creator: String(o.creditos || "").split("\n")[0].replace(/\s*[–-].*$/, ""),
+  arr(C.solo).forEach(id => { const o = O[id]; all.push(obraDe({identifier: id, title: o.titulo, creator: firma(o.creditos),
     description: o.sinopsis, date: o.fechaISO, mediatype: "movies", licenseurl: o.licencia}, o)); });
   const byId = Object.fromEntries(all.map(w => [w.id, w]));
   all.forEach(w => { w.parts = arr((O[w.id] || {}).partes).map(p => byId[p]).filter(Boolean); });
